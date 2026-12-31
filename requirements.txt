@@ -4,3 +4,4 @@ httpx==0.29.0
 PyYAML==6.0.5
 holidays==0.111
 pytest==9.2.0
+python-dotenv==1.2.5

@@ -15,7 +15,7 @@ KST = ZoneInfo("Asia/Seoul")
 SOURCES = {
     "jasoseol": ("자소설닷컴", "jasoseol.com", "manual", r"/recruit/(\d+)"),
     "saramin": ("사람인", "saramin.co.kr", "auto", r"[?&]rec_idx=(\d+)"),
-    "jobkorea": ("잡코리아", "jobkorea.co.kr", "auto", r"/Recruit/GI_Read/(\d+)"),
+    "jobkorea": ("잡코리아", "jobkorea.co.kr", "manual", r"/Recruit/GI_Read/(\d+)"),
     "peoplenjob": ("피플앤잡", "peoplenjob.com", "manual", r"/jobs/(\d+)"),
 }
 FLAGS = ("starred", "hidden", "applied")
@@ -236,7 +236,7 @@ class Store:
         since = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(timespec="seconds")
         with self._db() as db:
             rows = db.execute(
-                "SELECT e.id, e.source, e.kind, e.detail, p.company, p.title, p.deadline_on "
+                "SELECT e.id, e.source, e.kind, e.detail, p.company, p.title, p.deadline_on, p.url "
                 "FROM events e LEFT JOIN postings p ON p.id = e.posting_id "
                 "WHERE e.created_at >= ? "
                 "AND (e.posting_id IS NULL OR (p.id IS NOT NULL AND p.deleted_at IS NULL)) "

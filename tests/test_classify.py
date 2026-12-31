@@ -18,6 +18,10 @@ classifier = Classifier()
     ("resourcing specialist", []),
     ("SCSI 드라이버 개발", []),
     ("국내영업 담당자", []),
+    ("인사 아웃소싱 담당", []),
+    ("인플루언서 공동구매 MD", []),
+    ("중동 해외 영업 담당자", ["해외영업"]),
+    ("Demand and Supply Planning Specialist", ["SCM"]),
 ])
 def test_roles(title, roles):
     assert classifier.classify(title).roles == roles

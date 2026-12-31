@@ -204,7 +204,8 @@ table.jobs { width: 100%; border-collapse: collapse; }
   .side > section { max-height: 100%; }
   .side { grid-template-rows: minmax(0, 1fr); }
   #calendar { min-height: 0; }
-  .side { height: 100%; }
+  main { grid-template-rows: minmax(0, 1fr); }
+  .side { height: 100%; min-height: 0; }
   .jobs th { position: sticky; top: -6px; background: var(--paper); }
 }
 @media (max-width: 999px) {

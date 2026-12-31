@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import date
 
 from ..store import Store
@@ -9,7 +10,12 @@ from ..store import Store
 log = logging.getLogger(__name__)
 MAX_LINES = 3
 
-Send = Callable[[str, str], None]  # (제목, 내용). 실패하면 예외를 낸다.
+
+
+@dataclass(frozen=True)
+class Channel:
+    send: Callable[[str, str], None]  # (제목, 내용). 실패하면 예외를 낸다.
+    full: bool = False  # 모든 소식을 원문 링크와 함께 보낸다. 아니면 세 줄로 줄인다.
 
 
 def _day(value: str | None) -> str:
@@ -37,7 +43,7 @@ def _line(event: dict) -> str:
     return f"{event['company']} 조기 마감: {event['title']}"
 
 
-def compose(events: list[dict]) -> tuple[str, str]:
+def compose(events: list[dict], full: bool = False) -> tuple[str, str]:
     counts = {
         "새 공고": sum(e["kind"] == "new" for e in events),
         "변경": sum(e["kind"] in ("deadline", "title", "closed") for e in events),
@@ -46,21 +52,25 @@ def compose(events: list[dict]) -> tuple[str, str]:
     title = ", ".join(f"{name} {count}건" for name, count in counts.items() if count)
     # 놓치면 안 되는 것부터: 조기 마감, 마감일 변경, 새 공고, 제목 변경, 실패, 초기 수집
     order = ("closed", "deadline", "new", "title", "failure", "initial")
-    lines = [_line(e) for e in sorted(events, key=lambda e: order.index(e["kind"]))]
+    events = sorted(events, key=lambda e: order.index(e["kind"]))
+    title = title or "채용공고 달력"
+    if full:
+        return title, "\n\n".join(_line(e) + (f"\n{e['url']}" if e["url"] else "") for e in events)
+    lines = [_line(e) for e in events]
     if len(lines) > MAX_LINES:
         lines = [*lines[: MAX_LINES - 1], f"외 {len(lines) - MAX_LINES + 1}건"]
-    return title or "채용공고 달력", "\n".join(lines)
+    return title, "\n".join(lines)
 
 
-def deliver(store: Store, channels: dict[str, Send]) -> None:
+def deliver(store: Store, channels: dict[str, Channel]) -> None:
     """채널마다 따로 보낸다. 실패한 채널의 소식은 남겨 두었다가 다음 수집 때 다시 보낸다."""
-    for channel, send in channels.items():
-        events = store.pending_events(channel)
+    for name, channel in channels.items():
+        events = store.pending_events(name)
         if not events:
             continue
         try:
-            send(*compose(events))
+            channel.send(*compose(events, channel.full))
         except Exception:
-            log.exception("%s 알림을 보내지 못했습니다.", channel)
+            log.exception("%s 알림을 보내지 못했습니다.", name)
             continue
-        store.mark_sent(channel, [event["id"] for event in events])
+        store.mark_sent(name, [event["id"] for event in events])

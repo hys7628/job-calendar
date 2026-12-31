@@ -79,7 +79,8 @@ async function api(path, method = "GET", body) {
   throw data.detail?.message ? data.detail : { message: "처리하지 못했습니다. 잠시 후 다시 시도해 주세요." };
 }
 
-/* 필터 */
+/* 필터. 지역은 "서울 강남구"의 첫 단어로 고른다. */
+const area = (p) => p.region?.split(" ")[0];
 function visible() {
   const form = new FormData(filters);
   const roles = form.getAll("role");
@@ -93,7 +94,7 @@ function visible() {
     (status !== "applied" || p.applied) &&
     (!source || p.links.some((link) => link.source === source)) &&
     (!career || (career === "unknown" ? !p.career : p.career === career)) &&
-    (!region || (region === "unknown" ? !p.region : p.region === region)) &&
+    (!region || (region === "unknown" ? !p.region : area(p) === region)) &&
     (!company || p.company.replace(/\s/g, "").toLowerCase().includes(company)));
 }
 function isFiltered() {
@@ -261,7 +262,7 @@ function fillSelect(select, options) {
 }
 async function refresh() {
   ({ postings, sources } = await api("/api/postings"));
-  const regions = [...new Set(postings.map((p) => p.region).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
+  const regions = [...new Set(postings.map(area).filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko"));
   fillSelect(filters.elements.region, [...regions.map((r) => [r, r]), ["unknown", "지역 미상"]]);
   drawSources();
   draw();
