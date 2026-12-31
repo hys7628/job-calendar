@@ -10,11 +10,12 @@ import holidays
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, Field, StringConstraints, field_validator, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .classify import Classifier
-from .store import SOURCES, Duplicate, Store, source_for_url
+from .parse import parse
+from .store import SOURCES, Duplicate, Store, default_path, source_for_url
 
 ROOT = Path(__file__).resolve().parent
 STATIC = ROOT / "static"
@@ -71,6 +72,16 @@ class Flags(BaseModel):
 
 class Title(BaseModel):
     title: str
+
+
+class Link(BaseModel):
+    url: Annotated[str, StringConstraints(max_length=2000)]
+    text: Annotated[str, StringConstraints(max_length=500)] = ""
+
+
+class Pasted(BaseModel):
+    text: Annotated[str, StringConstraints(max_length=50_000)]
+    links: Annotated[list[Link], Field(max_length=300)] = []
 
 
 def create_app(db_path: Path) -> FastAPI:
@@ -136,6 +147,10 @@ def create_app(db_path: Path) -> FastAPI:
         result = classifier.classify(body.title)
         return {"roles": result.roles, "needs_review": result.needs_review}
 
+    @app.post("/api/parse")
+    def parse_pasted(body: Pasted):
+        return parse(body.text, [link.model_dump() for link in body.links], classifier)
+
     @app.get("/api/holidays/{year}")
     def korean_holidays(year: int):
         if not 2000 <= year <= 2100:
@@ -154,8 +169,7 @@ def create_app(db_path: Path) -> FastAPI:
 def main() -> None:
     import uvicorn
 
-    default = ROOT.parent / "data" / "jobs.db"
-    app = create_app(Path(os.environ.get("JOBS_DB", default)))
+    app = create_app(default_path())
     uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("JOBS_PORT", "8420")))
 
 

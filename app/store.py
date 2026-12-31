@@ -1,6 +1,7 @@
 """공고 저장, 중복 및 변경 판정, 같은 공고 묶기, 알림 기록."""
 
 import json
+import os
 import re
 import sqlite3
 from contextlib import contextmanager
@@ -14,9 +15,9 @@ KST = ZoneInfo("Asia/Seoul")
 # 이름, 도메인, 수집 방식, URL에서 공고 ID를 찾는 규칙
 SOURCES = {
     "jasoseol": ("자소설닷컴", "jasoseol.com", "manual", r"/recruit/(\d+)"),
-    "saramin": ("사람인", "saramin.co.kr", "auto", r"[?&]rec_idx=(\d+)"),
+    "saramin": ("사람인", "saramin.co.kr", "mail", r"[?&]rec_idx=(\d+)"),
     "jobkorea": ("잡코리아", "jobkorea.co.kr", "manual", r"/Recruit/GI_Read/(\d+)"),
-    "peoplenjob": ("피플앤잡", "peoplenjob.com", "manual", r"/jobs/(\d+)"),
+    "peoplenjob": ("피플앤잡", "peoplenjob.com", "manual", r"/(?:custom-)?jobs/(\d+)"),
 }
 FLAGS = ("starred", "hidden", "applied")
 
@@ -68,7 +69,16 @@ CREATE TABLE IF NOT EXISTS deliveries (
     sent_at TEXT NOT NULL,
     PRIMARY KEY (event_id, channel)
 );
+-- 공고를 뽑은 메일. 같은 메일을 다시 읽어 예전 값으로 되돌리는 일을 막는다.
+CREATE TABLE IF NOT EXISTS mails (
+    key TEXT PRIMARY KEY,
+    processed_at TEXT NOT NULL
+);
 """
+
+
+def default_path() -> Path:
+    return Path(os.environ.get("JOBS_DB", Path(__file__).resolve().parent.parent / "data" / "jobs.db"))
 
 
 class Duplicate(Exception):
@@ -215,6 +225,24 @@ class Store:
                 (source, now),
             )
 
+    def unseen_mails(self, keys: list[str]) -> set[str]:
+        with self._db() as db:
+            seen = {row["key"] for row in db.execute("SELECT key FROM mails")}
+        return set(keys) - seen
+
+    def mark_mails(self, keys: list[str]) -> None:
+        with self._db() as db:
+            db.executemany("INSERT OR IGNORE INTO mails VALUES (?, ?)", [(key, utc_now()) for key in keys])
+
+    def touch_success(self, source: str) -> None:
+        """새 공고가 없어도 확인에 성공한 시각을 남긴다. 초기 수집 전이면 두지 않는다."""
+        with self._db() as db:
+            db.execute(
+                "UPDATE source_status SET last_success_at = ?, last_error = NULL, last_error_at = NULL "
+                "WHERE source = ? AND last_success_at IS NOT NULL",
+                (utc_now(), source),
+            )
+
     def record_failure(self, source: str, error: str) -> None:
         """수집 실패를 기록한다. 연속 실패는 처음 한 번만 알린다."""
         now = utc_now()
@@ -255,7 +283,10 @@ class Store:
             )
 
     def _apply_item(self, db, source: str, item: dict, now: str, quiet: bool) -> bool:
-        """공고 하나를 반영한다. 새로 추가했으면 True."""
+        """공고 하나를 반영한다. 달력에 보이는 공고를 새로 추가했으면 True.
+
+        item의 hidden은 처음 넣을 때만 쓴다. 사용자가 숨김을 풀면 그대로 둔다.
+        """
         row = self._columns(item | {"source": source}) | {
             "needs_review": int(item.get("needs_review", False)),
             "posted_on": item.get("posted_on"), "starts_on": item.get("starts_on"),
@@ -268,17 +299,26 @@ class Store:
         ).fetchone()
 
         if old is None:
-            row |= {"first_seen_at": now, "closed_at": now if item.get("closed") else None}
+            hidden = bool(item.get("hidden"))
+            row |= {"first_seen_at": now, "closed_at": now if item.get("closed") else None, "hidden": int(hidden)}
             known = self._known_elsewhere(db, row)
             names = ", ".join(row)
             marks = ", ".join(f":{name}" for name in row)
             new_id = db.execute(f"INSERT INTO postings ({names}) VALUES ({marks})", row).lastrowid
-            if not (quiet or known or item.get("closed")):
+            if not (quiet or known or hidden or item.get("closed")):
                 self._event(db, source, new_id, "new", None, now)
-            return True
+            return not hidden
 
         if old["deleted_at"]:
             return False  # 사용자가 지운 공고는 되살리지 않는다.
+
+        # 메일처럼 일부 정보만 있는 수집이 이미 아는 값을 지우지 않게 한다.
+        for name in ("career", "region", "posted_on", "starts_on"):
+            row[name] = row[name] or old[name]
+        if row["close_type"] == "unknown":
+            row |= {name: old[name] for name in ("close_type", "deadline_on", "deadline_at")}
+        elif row["deadline_on"] == old["deadline_on"]:
+            row["deadline_at"] = row["deadline_at"] or old["deadline_at"]
 
         was_manual = old["origin"] == "manual"
         if was_manual:

@@ -250,7 +250,7 @@ function drawSources() {
     const when = s.last_success_at && new Date(s.last_success_at).toLocaleString("ko-KR", { timeZone: "Asia/Seoul", month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
     const text = s.mode === "manual" ? "직접 추가"
       : s.last_error ? `수집 실패: ${s.last_error}${when ? ` (마지막 성공 ${when})` : ""}`
-        : when ? `자동 수집, ${when} 성공` : "자동 수집 준비 중, 지금은 직접 추가";
+        : `${s.mode === "mail" ? "추천 메일에서 자동 추가" : "자동 수집"}${when ? `, ${when} 확인` : " 준비 중"}`;
     return h("div", { class: s.last_error && "bad" }, h("b", {}, s.name), " ", h("span", {}, text));
   }));
   fillSelect(filters.elements.source, sources.map((s) => [s.source, s.name]));
@@ -388,7 +388,45 @@ function showForm(initial = {}, event) {
     if (result && !picked) roles.querySelectorAll("input").forEach((box) => { box.checked = result.roles.includes(box.value); });
   });
 
+  /* 붙여 넣은 글로 빈칸을 채운다. 사용자가 직접 적은 값은 바꾸지 않는다. */
+  const pasted = h("textarea", { rows: 2, placeholder: "공고 화면에서 복사한 글을 붙여 넣으면 아래 칸을 채웁니다" });
+  const pasteNote = h("p", { class: "note", role: "status", hidden: true });
+  let links = [];
+  let pasteTimer;
+  const filled = new Map();
+  pasted.addEventListener("paste", (event) => {
+    const page = new DOMParser().parseFromString(event.clipboardData.getData("text/html"), "text/html");
+    links = [...page.querySelectorAll("a[href^=http]")]
+      .filter((a) => a.href.length <= 2000 && Object.values(HOSTS).some((host) => a.hostname === host || a.hostname.endsWith(`.${host}`)))
+      .slice(0, 300).map((a) => ({ url: a.href, text: a.textContent.trim().slice(0, 500) }));
+  });
+  pasted.addEventListener("input", (event) => {
+    event.stopPropagation();
+    clearTimeout(pasteTimer);
+    pasteTimer = setTimeout(() => run(fillFromPaste), 300);
+  });
+  async function fillFromPaste() {
+    if (!pasted.value.trim()) { pasteNote.hidden = true; links = []; return; }
+    const found = await api("/api/parse", "POST", { text: pasted.value.slice(0, 50000), links });
+    if (!form.isConnected) return;
+    const names = { url: "공고 주소", source: "사이트", company: "회사", title: "공고 제목", close_type: "마감 방식", deadline_on: "마감일", deadline_time: "마감 시각", career: "경력", region: "지역" };
+    for (const name of Object.keys(names)) {
+      const field = form.elements[name];
+      const untouched = field.value === (filled.get(name) ?? (name === "close_type" ? "dated" : name === "deadline_on" ? initial.deadline_on ?? "" : ""));
+      if (!untouched) continue;
+      field.value = found[name] ?? (name === "close_type" ? "dated" : name === "deadline_on" ? initial.deadline_on ?? "" : "");
+      filled.set(name, field.value);
+    }
+    if (!picked) roles.querySelectorAll("input").forEach((box) => { box.checked = (found.roles ?? []).includes(box.value); });
+    syncDeadline();
+    const needed = ["url", "source", "company", "title", ...(closeType.value === "dated" ? ["deadline_on"] : [])].filter((name) => !form.elements[name].value).map((name) => names[name]);
+    if (!roles.querySelector(":checked")) needed.push("직무");
+    pasteNote.textContent = needed.length ? `직접 채워 주세요: ${needed.join(", ")}. 나머지도 맞는지 확인해 주세요.` : "모두 채웠습니다. 맞는지 확인한 뒤 추가해 주세요.";
+    pasteNote.hidden = false;
+  }
+
   const form = h("form", { class: "form" },
+    !editing && h("div", {}, field("pasted", "공고 글 붙여넣기", pasted, true), pasteNote),
     field("url", "공고 주소", url),
     h("div", { class: "pair" }, field("source", "사이트", source),
       field("company", "회사", input("text", { required: true, maxlength: 200, value: initial.company }))),
@@ -425,7 +463,7 @@ function showForm(initial = {}, event) {
     }
   });
   openPanel(editing ? "공고 수정" : "공고 추가", [form], event);
-  url.focus({ preventScroll: true });
+  (editing ? url : pasted).focus({ preventScroll: true });
 }
 
 /* 짧은 알림 */

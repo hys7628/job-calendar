@@ -1,6 +1,7 @@
 """예약 실행 진입점. launchd가 3시간마다 부른다. 직접 실행: .venv/bin/python -m app.collect
 
-지금은 채용 메일이 도착했는지만 확인해 알린다. 메일에서 공고를 뽑는 기능은 실제 메일 형식을 확인한 뒤 붙인다.
+채용 메일을 읽어 세 직무의 공고를 달력에 넣고, 새 공고와 변경을 알린다.
+아직 형식을 모르는 메일은 분석할 수 있도록 저장하고 도착했다는 사실만 알린다.
 """
 
 import json
@@ -8,12 +9,15 @@ import logging
 import os
 from pathlib import Path
 
-from .notify import gmail, macos
-from .sources import mailbox
-from .store import SOURCES
+from .classify import Classifier
+from .notify import Channel, deliver, gmail, macos
+from .parse import career_in_title
+from .sources import mailbox, saramin_mail
+from .store import SOURCES, Store, default_path
 
 STATE = Path(__file__).resolve().parent.parent / "data" / "mail-state.json"
-CHANNELS = {"mac": macos.send, "gmail": gmail.send}
+CHANNELS = {"mac": Channel(macos.send), "gmail": Channel(gmail.send, full=True)}
+PARSERS = {"saramin": saramin_mail.parse}
 log = logging.getLogger("collect")
 
 
@@ -28,40 +32,81 @@ def _save(path: Path, state: dict) -> None:
     os.replace(temporary, path)
 
 
-def _tell(channel: str, title: str, body: str) -> bool:
+def _tell(name: str, title: str, body: str) -> bool:
     try:
-        CHANNELS[channel](title, body)
+        CHANNELS[name].send(title, body)
         return True
     except Exception as error:
-        log.error("%s 알림 실패: %s", channel, type(error).__name__)
+        log.error("%s 알림 실패: %s", name, type(error).__name__)
         return False
 
 
-def run(state_path: Path = STATE) -> None:
+def _wanted(posting: dict, classifier: Classifier) -> dict | None:
+    result = classifier.classify(posting["title"])
+    if not result.roles:
+        return None
+    career = posting.get("career") or career_in_title(posting["title"])
+    return posting | {
+        "roles": result.roles, "needs_review": result.needs_review, "career": career,
+        "hidden": career == "경력",  # 신입이 지원할 수 없는 공고는 숨긴 채로 넣고 알리지 않는다.
+    }
+
+
+def _store_mails(store: Store, mails: list) -> list:
+    """처음 보는 메일의 공고를 저장하고, 형식을 모르는 메일을 돌려준다."""
+    classifier = Classifier()
+    unseen = store.unseen_mails([mailbox.key(message) for _, message in mails])
+    unknown, items, done = [], {}, []
+    for source, message in sorted(mails, key=lambda mail: mailbox.sent_at(mail[1])):
+        parser = PARSERS.get(source)
+        if parser and mailbox.key(message) not in unseen:
+            continue
+        postings = parser(message) if parser else []
+        if not postings:
+            unknown.append((source, message))
+            continue
+        wanted = [item for posting in postings if (item := _wanted(posting, classifier))]
+        log.info("%s 메일: 공고 %d건 중 세 직무 %d건", SOURCES[source][0], len(postings), len(wanted))
+        items.setdefault(source, []).extend(wanted)
+        done.append(mailbox.key(message))
+    for source, wanted in items.items():
+        store.apply_collected(source, wanted)
+    store.mark_mails(done)
+    for source in PARSERS:
+        store.touch_success(source)
+    return unknown
+
+
+def run(state_path: Path = STATE, store: Store | None = None) -> None:
+    store = store or Store(default_path())
     state = _load(state_path)
     try:
         mails = mailbox.fetch(mailbox.settings())
     except mailbox.MailboxError as error:
         log.error("메일함 확인 실패: %s", error)
         if not state["failing"]:  # 연속 실패는 처음 한 번만 알린다.
-            for channel in CHANNELS:
-                _tell(channel, "메일함 확인 실패", str(error))
+            for name in CHANNELS:
+                _tell(name, "메일함 확인 실패", str(error))
         state["failing"] = True
         _save(state_path, state)
+        deliver(store, CHANNELS)
         return
 
     state["failing"] = False
     log.info("채용 메일 %d통 확인", len(mails))
-    if mails:
-        mailbox.save_samples(mails)
-    for channel in CHANNELS:
-        told = set(state["told"].get(channel, []))
-        new = [(source, m) for source, m in mails if str(m["Message-ID"]) not in told]
+    unknown = _store_mails(store, mails)
+    deliver(store, CHANNELS)
+
+    if unknown:
+        mailbox.save_samples(unknown)
+    for name in CHANNELS:
+        told = set(state["told"].get(name, []))
+        new = [(source, m) for source, m in unknown if mailbox.key(m) not in told]
         if new:
             lines = [f"{SOURCES[source][0]}: {m['Subject']}" for source, m in new]
-            if not _tell(channel, f"새 채용 메일 {len(new)}통", "\n".join(lines)):
+            if not _tell(name, f"형식을 모르는 채용 메일 {len(new)}통", "\n".join(lines)):
                 continue
-        state["told"][channel] = [str(m["Message-ID"]) for _, m in mails]
+        state["told"][name] = [mailbox.key(m) for _, m in unknown]
     _save(state_path, state)
 
 

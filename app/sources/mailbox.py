@@ -8,13 +8,14 @@
 import base64
 import email
 import email.policy
+import hashlib
 import imaplib
 import os
 import re
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from email.message import EmailMessage
-from email.utils import parseaddr
+from email.utils import parseaddr, parsedate_to_datetime
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -72,6 +73,20 @@ def source_of(message: EmailMessage) -> str | None:
         if domain == site or domain.endswith("." + site):
             return key
     return None
+
+
+def key(message: EmailMessage) -> str:
+    """같은 메일을 두 번 처리하지 않도록 구분하는 값."""
+    identity = message["Message-ID"] or f"{message['From']}|{message['Date']}|{message['Subject']}"
+    return hashlib.sha256(str(identity).strip().encode()).hexdigest()
+
+
+def sent_at(message: EmailMessage) -> datetime:
+    try:
+        sent = parsedate_to_datetime(str(message["Date"]))
+    except ValueError:
+        sent = datetime.min
+    return sent if sent.tzinfo else sent.replace(tzinfo=timezone.utc)
 
 
 def fetch(config: Settings) -> list[tuple[str, EmailMessage]]:

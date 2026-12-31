@@ -58,6 +58,7 @@ h1 { font-size: 17px; font-weight: 700; letter-spacing: -.01em; }
 select, input:not([type=checkbox]) { height: 36px; min-width: 0; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background-color: var(--paper); }
 select { appearance: none; padding-right: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%234b5c54' stroke-width='1.800' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5.500 8 4.500 4.500L14.500 8'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 8px center; background-size: 16px; }
 .filters select.on { border-color: var(--green); background-color: var(--green-tint); font-weight: 600; }
+textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--paper); color: inherit; font: inherit; line-height: 1.45; resize: vertical; }
 ::placeholder { color: #5d6e66; opacity: 1; }
 .search { position: relative; }
 .search .i { position: absolute; left: 10px; top: 9px; color: var(--ink-2); pointer-events: none; }
@@ -178,6 +179,7 @@ table.jobs { width: 100%; border-collapse: collapse; }
 .form .roles { margin: 0; }
 .form [aria-invalid=true] { border-color: var(--red); }
 .error { font-size: 13px; font-weight: 600; color: var(--red); }
+.note { margin-top: 6px; padding: 8px 10px; border-radius: var(--radius); background: var(--green-tint); font-size: 13px; }
 .form-end { position: sticky; bottom: -16px; display: flex; gap: 8px; margin: 0 -16px -16px; padding: 10px 16px 16px; background: var(--paper); }
 .form-end .btn[type=submit] { flex: 1; }
 
@@ -223,6 +225,7 @@ table.jobs { width: 100%; border-collapse: collapse; }
   .filters select { flex: 1 1 40%; }
   .search, .search input { width: 100%; }
   select, input:not([type=checkbox]) { height: 42px; font-size: 16px; }
+  textarea { font-size: 16px; }
   .search .i { top: 12px; }
   main { padding: 0 0 16px; gap: 12px; }
   .sheet { padding: 12px 6px; border-radius: 0; }
