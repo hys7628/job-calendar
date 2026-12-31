@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f4a37">
+  <title>채용공고 달력</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/vendor/PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/vendor/ArchivoVariable.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/vendor/fullcalendar-6.1.22.min.js" defer></script>
+  <script src="/static/app.js" type="module"></script>
+</head>
+<body>
+  <svg hidden>
+    <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
+    <symbol id="i-left" viewBox="0 0 20 20"><path d="M12 4.5 6.5 10l5.5 5.5"/></symbol>
+    <symbol id="i-right" viewBox="0 0 20 20"><path d="M8 4.5 13.5 10 8 15.5"/></symbol>
+    <symbol id="i-close" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></symbol>
+    <symbol id="i-check" viewBox="0 0 20 20"><path d="m4.5 10.5 3.5 3.5 7.5-8"/></symbol>
+    <symbol id="i-star" viewBox="0 0 20 20"><path d="m10 3 2.1 4.5 4.9.6-3.6 3.4.9 4.9-4.3-2.4-4.3 2.4.9-4.9L3 8.100l4.900-.6z"/></symbol>
+    <symbol id="i-hide" viewBox="0 0 20 20"><path d="M3 10s2.500-4.500 7-4.500S17 10 17 10s-2.500 4.500-7 4.500S3 10 3 10zM4 16 16 4"/></symbol>
+    <symbol id="i-out" viewBox="0 0 20 20"><path d="M8 5H5v10h10v-3M11 4h5v5M16 4l-7 7"/></symbol>
+    <symbol id="i-search" viewBox="0 0 20 20"><path d="M13.200 13.200 17 17M14.500 9a5.500 5.500 0 1 1-11 0 5.500 5.500 0 0 1 11 0z"/></symbol>
+  </svg>
+
+  <header class="top">
+    <h1>채용공고 달력</h1>
+    <div class="views" role="group" aria-label="보기 방식">
+      <button type="button" data-view="calendar" aria-pressed="true">달력</button>
+      <button type="button" data-view="list" aria-pressed="false">목록</button>
+    </div>
+    <button type="button" class="btn add" id="add"><svg class="i"><use href="#i-plus"/></svg>공고 추가</button>
+  </header>
+
+  <form class="filters" id="filters" aria-label="공고 거르기">
+    <div class="roles" role="group" aria-label="직무">
+      <label class="role" data-role="구매"><input type="checkbox" name="role" value="구매" checked><span>구매</span></label>
+      <label class="role" data-role="SCM"><input type="checkbox" name="role" value="SCM" checked><span>SCM</span></label>
+      <label class="role" data-role="해외영업"><input type="checkbox" name="role" value="해외영업" checked><span>해외영업</span></label>
+    </div>
+    <select name="status" aria-label="상태">
+      <option value="">모든 상태</option>
+      <option value="todo">지원 전</option>
+      <option value="starred">관심</option>
+      <option value="applied">지원 완료</option>
+      <option value="hidden">숨긴 공고</option>
+    </select>
+    <select name="source" aria-label="사이트"><option value="">모든 사이트</option></select>
+    <select name="career" aria-label="경력">
+      <option value="">모든 경력</option>
+      <option>신입</option><option>경력</option><option>신입·경력</option><option>경력 무관</option>
+      <option value="unknown">경력 미상</option>
+    </select>
+    <select name="region" aria-label="지역"><option value="">모든 지역</option></select>
+    <label class="search"><svg class="i"><use href="#i-search"/></svg><input type="search" name="company" placeholder="회사명 검색" aria-label="회사명 검색" autocomplete="off"></label>
+    <button type="reset" class="text-btn" id="reset" hidden>필터 지우기</button>
+  </form>
+
+  <main id="main">
+    <section class="sheet" id="calendar-view" aria-label="마감일 달력">
+      <div class="month">
+        <button type="button" class="mini" id="prev"></button>
+        <div class="now">
+          <h2 id="month-title"><span class="num"></span><span class="sub"></span></h2>
+          <button type="button" class="text-btn" id="today">오늘로 이동</button>
+        </div>
+        <button type="button" class="mini" id="next"></button>
+      </div>
+      <div id="calendar"></div>
+    </section>
+
+    <section class="sheet" id="list-view" aria-label="공고 목록" hidden></section>
+
+    <aside class="side">
+      <section id="undated" aria-labelledby="undated-title">
+        <h2 id="undated-title">마감일 없는 공고</h2>
+        <div id="undated-list"></div>
+      </section>
+      <section id="panel" aria-labelledby="panel-title" tabindex="-1" hidden></section>
+    </aside>
+  </main>
+
+  <footer class="sources" id="sources" aria-label="사이트별 수집 상태"></footer>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
