@@ -5,7 +5,7 @@ import os
 import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
@@ -16,7 +16,7 @@ KST = ZoneInfo("Asia/Seoul")
 SOURCES = {
     "jasoseol": ("자소설닷컴", "jasoseol.com", "manual", r"/recruit/(\d+)"),
     "saramin": ("사람인", "saramin.co.kr", "mail", r"[?&]rec_idx=(\d+)"),
-    "jobkorea": ("잡코리아", "jobkorea.co.kr", "manual", r"/Recruit/GI_Read/(\d+)"),
+    "jobkorea": ("잡코리아", "jobkorea.co.kr", "mail", r"/Recruit/GI_Read/(\d+)"),
     "peoplenjob": ("피플앤잡", "peoplenjob.com", "manual", r"/(?:custom-)?jobs/(\d+)"),
 }
 FLAGS = ("starred", "hidden", "applied")
@@ -216,7 +216,7 @@ class Store:
             added = 0
             for item in items:
                 added += self._apply_item(db, source, item, now, quiet=first_run)
-            if first_run:
+            if first_run and added:
                 self._event(db, source, None, "initial", str(added), now)
             db.execute(
                 "INSERT INTO source_status (source, last_success_at) VALUES (?, ?) "
@@ -299,9 +299,10 @@ class Store:
         ).fetchone()
 
         if old is None:
-            hidden = bool(item.get("hidden"))
-            row |= {"first_seen_at": now, "closed_at": now if item.get("closed") else None, "hidden": int(hidden)}
             known = self._known_elsewhere(db, row)
+            # 이미 달력에 있는 같은 공고가 있으면 그 공고의 숨김 상태를 따른다.
+            hidden = bool(known["hidden"] if known else item.get("hidden"))
+            row |= {"first_seen_at": now, "closed_at": now if item.get("closed") else None, "hidden": int(hidden)}
             names = ", ".join(row)
             marks = ", ".join(f":{name}" for name in row)
             new_id = db.execute(f"INSERT INTO postings ({names}) VALUES ({marks})", row).lastrowid
@@ -316,6 +317,8 @@ class Store:
         for name in ("career", "region", "posted_on", "starts_on"):
             row[name] = row[name] or old[name]
         if row["close_type"] == "unknown":
+            row |= {name: old[name] for name in ("close_type", "deadline_on", "deadline_at")}
+        elif item.get("approximate") and self._next_to(row["deadline_on"], old["deadline_on"]):
             row |= {name: old[name] for name in ("close_type", "deadline_on", "deadline_at")}
         elif row["deadline_on"] == old["deadline_on"]:
             row["deadline_at"] = row["deadline_at"] or old["deadline_at"]
@@ -343,17 +346,22 @@ class Store:
             (source, posting_id, kind, detail, now),
         )
 
-    def _known_elsewhere(self, db, row: dict) -> bool:
-        """다른 사이트에서 이미 등록된 같은 공고인지 본다."""
+    def _known_elsewhere(self, db, row: dict) -> dict | None:
+        """다른 사이트에서 이미 등록된 같은 공고를 찾는다."""
         if not row["deadline_on"]:
-            return False
+            return None
         key = self._group_key(row)
         others = db.execute(
-            "SELECT id, company, title, deadline_on FROM postings "
+            "SELECT id, company, title, deadline_on, hidden FROM postings "
             "WHERE deadline_on = ? AND source != ? AND deleted_at IS NULL",
             (row["deadline_on"], row["source"]),
         )
-        return any(self._group_key(dict(other)) == key for other in others)
+        return next((dict(other) for other in others if self._group_key(dict(other)) == key), None)
+
+    @staticmethod
+    def _next_to(first: str | None, second: str | None) -> bool:
+        """하루 이내 차이인지 본다. 남은 날로 계산한 마감일이 정확한 날짜를 덮어쓰지 않게 한다."""
+        return bool(first and second) and abs((date.fromisoformat(first) - date.fromisoformat(second)).days) <= 1
 
     @staticmethod
     def _deadline_changed(old, new: dict) -> bool:

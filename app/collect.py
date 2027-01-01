@@ -12,12 +12,12 @@ from pathlib import Path
 from .classify import Classifier
 from .notify import Channel, deliver, gmail, macos
 from .parse import career_in_title
-from .sources import mailbox, saramin_mail
+from .sources import jobkorea_mail, mailbox, saramin_mail
 from .store import SOURCES, Store, default_path
 
 STATE = Path(__file__).resolve().parent.parent / "data" / "mail-state.json"
 CHANNELS = {"mac": Channel(macos.send), "gmail": Channel(gmail.send, full=True)}
-PARSERS = {"saramin": saramin_mail.parse}
+PARSERS = {"saramin": saramin_mail.parse, "jobkorea": jobkorea_mail.parse}
 log = logging.getLogger("collect")
 
 
